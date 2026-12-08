@@ -97,7 +97,10 @@ export function DebtFormModal({
     }
     setError('');
     setSubmitting(false);
-  }, [open, editingDebt, defaultDebtorId]);
+    // Sengaja memakai editingDebt?.id (bukan objeknya): update realtime membuat objek baru,
+    // dan itu tidak boleh me-reset isian form yang sedang diketik.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editingDebt?.id, defaultDebtorId]);
 
   const amount = parseCurrencyInput(amountStr); // mode edit
   const totalInput = parseCurrencyInput(totalStr);
