@@ -1,15 +1,29 @@
+import { lazy, Suspense } from 'react';
+import type { ReactNode } from 'react';
 import { HashRouter, Routes, Route } from 'react-router-dom';
 import { AppLayout } from './layouts/AppLayout';
 import { supabaseConfigured } from './lib/supabase';
-import { Dashboard } from './pages/Dashboard';
-import { Debts } from './pages/Debts';
-import { DebtDetail } from './pages/DebtDetail';
-import { Persons } from './pages/Persons';
-import { PersonDetail } from './pages/PersonDetail';
-import { Network } from './pages/Network';
-import { Settings } from './pages/Settings';
 import { useThemeEffect } from './hooks/useTheme';
-import MyComponent from './components/MyComponent';
+
+// Dashboard = halaman pertama, jadi tetap dimuat langsung di bundle awal.
+import { Dashboard } from './pages/Dashboard';
+
+// Halaman lain dimuat saat dibutuhkan (code splitting).
+const Debts = lazy(() => import('./pages/Debts').then((m) => ({ default: m.Debts })));
+const DebtDetail = lazy(() =>
+  import('./pages/DebtDetail').then((m) => ({ default: m.DebtDetail }))
+);
+const Persons = lazy(() => import('./pages/Persons').then((m) => ({ default: m.Persons })));
+const PersonDetail = lazy(() =>
+  import('./pages/PersonDetail').then((m) => ({ default: m.PersonDetail }))
+);
+const Network = lazy(() => import('./pages/Network').then((m) => ({ default: m.Network })));
+const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
+
+// Suspense per-route supaya layout (navbar/sidebar) tetap tampil saat halaman dimuat.
+function page(element: ReactNode) {
+  return <Suspense fallback={<div className="p-4 sm:p-6" />}>{element}</Suspense>;
+}
 
 function SupabaseSetupNotice() {
   return (
@@ -23,7 +37,6 @@ function SupabaseSetupNotice() {
           Supabase kamu. Lihat README bagian "Setup Supabase" untuk langkah lengkapnya.
         </p>
       </div>
-      <MyComponent />
     </div>
   );
 }
@@ -39,12 +52,12 @@ export default function App() {
       <Routes>
         <Route element={<AppLayout />}>
           <Route path="/" element={<Dashboard />} />
-          <Route path="/hutang" element={<Debts />} />
-          <Route path="/hutang/:id" element={<DebtDetail />} />
-          <Route path="/orang" element={<Persons />} />
-          <Route path="/orang/:id" element={<PersonDetail />} />
-          <Route path="/jaringan" element={<Network />} />
-          <Route path="/settings" element={<Settings />} />
+          <Route path="/hutang" element={page(<Debts />)} />
+          <Route path="/hutang/:id" element={page(<DebtDetail />)} />
+          <Route path="/orang" element={page(<Persons />)} />
+          <Route path="/orang/:id" element={page(<PersonDetail />)} />
+          <Route path="/jaringan" element={page(<Network />)} />
+          <Route path="/settings" element={page(<Settings />)} />
         </Route>
       </Routes>
     </HashRouter>
