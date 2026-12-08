@@ -1,12 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { usePersons, useDebts, usePayments } from '../hooks/useData';
-import { getNetBalance } from '../services/debtLogic';
-import { useSettings } from '../hooks/useData';
+import { usePersons, useDebts, usePayments, useSettings } from '../hooks/useData';
+import { getNetBalanceMap } from '../services/debtLogic';
 import { formatCurrency } from '../utils/format';
 import { Card, Button, Input, EmptyState } from '../components/ui';
 import { PersonFormModal } from '../components/PersonFormModal';
-import { deletePerson, personHasActiveDebts } from '../services/personRepo';
+import { deletePerson } from '../services/personRepo';
 import { confirmDialog } from '../stores/confirmStore';
 import { showToast } from '../stores/toastStore';
 import type { Person } from '../types';
@@ -18,6 +17,7 @@ export function Persons() {
   const debts = useDebts();
   const payments = usePayments();
   const settings = useSettings();
+  const me = settings.myPersonId;
   const loading = usePageLoading(['persons', 'debts', 'payments', 'settings']);
   const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
@@ -29,8 +29,14 @@ export function Persons() {
     return persons.filter((p) => p.name.toLowerCase().includes(q));
   }, [persons, search]);
 
+  // Net balance "Saya" terhadap semua orang, dihitung sekali (bukan per kartu)
+  const nets = useMemo(() => (me ? getNetBalanceMap(me, debts, payments) : null), [me, debts, payments]);
+
   async function handleDelete(p: Person) {
-    const hasDebts = await personHasActiveDebts(p.id);
+    // Data hutang sudah ada di memori, jadi tidak perlu request ke server hanya untuk mengecek
+    const hasDebts = debts.some(
+      (d) => (d.debtorId === p.id || d.creditorId === p.id) && d.status !== 'CANCELLED'
+    );
     const ok = await confirmDialog({
       title: 'Hapus Orang?',
       message: hasDebts
@@ -78,9 +84,7 @@ export function Persons() {
       ) : (
         <div className="space-y-2">
           {filtered.map((p) => {
-            const net = settings.myPersonId
-              ? getNetBalance(settings.myPersonId, p.id, debts, payments)
-              : null;
+            const net = nets?.get(p.id) ?? null;
             return (
               <Card key={p.id} className="p-3.5">
                 <div className="flex items-center justify-between">
