@@ -1,0 +1,1 @@
+function e(e){switch(e){case`ACTIVE`:return`Aktif`;case`PARTIAL`:return`Sebagian`;case`PAID`:return`Lunas`;case`CANCELLED`:return`Dibatalkan`}}function t(e){switch(e){case`PAID`:return`slate`;case`PARTIAL`:return`orange`;case`ACTIVE`:return`red`;case`CANCELLED`:return`slate`}}export{e as n,t};

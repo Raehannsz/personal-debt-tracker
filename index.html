@@ -8,10 +8,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#4f46e5" />
   <meta name="description" content="Aplikasi pribadi untuk mencatat dan mengelola hutang/piutang antar orang." />
+
+  <!-- Font dimuat tanpa memblokir render (halaman tampil dulu dengan font sistem, lalu berganti) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap"
+    media="print" onload="this.media='all'" />
+  <noscript>
+    <link rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" />
+  </noscript>
+
   <script>
+    // Terapkan tema sebelum render pertama agar tidak berkedip
     (function () {
       try {
         if (localStorage.getItem('theme') === 'dark') {
@@ -21,11 +31,10 @@
     })();
   </script>
   <title>Personal Debt Tracker</title>
-  <script type="module" crossorigin src="./assets/index-BBO8k02R.js"></script>
+  <script type="module" crossorigin src="./assets/index-BIUwsNVB.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-WkwZ5CU-.js">
-  <link rel="modulepreload" crossorigin href="./assets/vendor-fontawesome-BzoRv4C3.js">
-  <link rel="modulepreload" crossorigin href="./assets/vendor-react-BNQpChhz.js">
-  <link rel="modulepreload" crossorigin href="./assets/vendor-router-teJP7ikp.js">
+  <link rel="modulepreload" crossorigin href="./assets/vendor-react-BG2U_RbQ.js">
+  <link rel="modulepreload" crossorigin href="./assets/vendor-router-Dh5vy5jv.js">
   <link rel="modulepreload" crossorigin href="./assets/vendor-supabase-Dapl1hlG.js">
   <link rel="stylesheet" crossorigin href="./assets/index-CU8uc3tN.css">
 <link rel="manifest" href="./manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="./registerSW.js"></script></head>
