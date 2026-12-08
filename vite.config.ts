@@ -68,6 +68,20 @@ export default defineConfig({
       },
     }),
   ],
-  // manualChunks dihapus: dengan lazy route di App.tsx, Vite sudah memecah bundle sendiri,
-  // dan kondisi id.includes('react') sebelumnya terlalu longgar.
+  build: {
+    // Vite 8 memakai Rolldown: manualChunks sudah deprecated, gantinya output.codeSplitting.groups.
+    // Library vendor jarang berubah, jadi dipisah supaya cache browser/service worker
+    // tidak ikut basi setiap kali kode aplikasi di-deploy ulang.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'vendor-react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 30 },
+            { name: 'vendor-supabase', test: /node_modules[\\/]@supabase[\\/]/, priority: 20 },
+            { name: 'vendor-router', test: /node_modules[\\/](react-router|react-router-dom)[\\/]/, priority: 10 },
+          ],
+        },
+      },
+    },
+  },
 })
