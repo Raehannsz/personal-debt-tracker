@@ -31,13 +31,14 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
-        // PERBAIKAN: Tambahkan runtime caching untuk Supabase API
         runtimeCaching: [
           {
+            // Data Supabase: utamakan jaringan, tapi jangan menunggu lama saat koneksi lambat
             urlPattern: /^https:\/\/.*\.supabase\.co\/rest\/v1\/.*/i,
             handler: 'NetworkFirst',
             options: {
               cacheName: 'supabase-api',
+              networkTimeoutSeconds: 3,
               expiration: {
                 maxEntries: 50,
                 maxAgeSeconds: 60 * 60, // 1 jam
@@ -47,43 +48,26 @@ export default defineConfig({
               },
             },
           },
+          {
+            // CSS Google Fonts
+            urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+            handler: 'StaleWhileRevalidate',
+            options: { cacheName: 'google-fonts-css' },
+          },
+          {
+            // File font (jarang berubah)
+            urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'google-fonts-files',
+              expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
         ],
       },
     }),
   ],
-  // PERBAIKAN: Tambahkan manual chunk splitting untuk vendor libraries
-  build: {
-  rollupOptions: {
-    output: {
-      manualChunks(id: string) {
-        // Supabase
-        if (id.includes('@supabase/supabase-js')) {
-          return 'vendor-supabase';
-        }
-        // FontAwesome
-        if (
-          id.includes('@fortawesome/react-fontawesome') ||
-          id.includes('@fortawesome/free-solid-svg-icons') ||
-          id.includes('@fortawesome/fontawesome-svg-core')
-        ) {
-          return 'vendor-fontawesome';
-        }
-        // React ecosystem
-        if (
-          id.includes('react') &&
-          !id.includes('react-router') &&
-          !id.includes('vite')
-        ) {
-          return 'vendor-react';
-        }
-        // React Router
-        if (id.includes('react-router')) {
-          return 'vendor-router';
-        }
-        // Default: biarkan Vite handle sendiri
-        return undefined;
-      },
-    },
-  },
-},
+  // manualChunks dihapus: dengan lazy route di App.tsx, Vite sudah memecah bundle sendiri,
+  // dan kondisi id.includes('react') sebelumnya terlalu longgar.
 })
