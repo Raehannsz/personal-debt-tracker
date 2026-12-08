@@ -40,11 +40,18 @@ export function Settings() {
   const loading = usePageLoading(['persons', 'settings']);
 
   async function handleMyPersonChange(id: string) {
+    const previous = settings.myPersonId;
+    const next = id || null;
+
+    // Optimistic: pilihan langsung tampil tanpa menunggu server (dan Dashboard ikut berubah)
+    settings.updateSettingsLocal({ myPersonId: next });
+
     try {
-      await updateSettings({ myPersonId: id || null });
+      await updateSettings({ myPersonId: next });
       showToast('✓ Profil berhasil diperbarui');
     } catch (err) {
       console.error('Gagal memperbarui profil:', err);
+      settings.updateSettingsLocal({ myPersonId: previous }); // kembalikan kalau gagal
       showToast('✗ Gagal menyimpan, coba lagi');
     }
   }
