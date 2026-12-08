@@ -1,6 +1,7 @@
+import { useMemo } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { usePerson, useDebts, usePayments, useSettings, usePersons } from '../hooks/useData';
-import { getPersonBalance, getNetBalance, getRemainingDebt } from '../services/debtLogic';
+import { getPersonBalance, getRemainingDebt } from '../services/debtLogic';
 import { formatCurrency, formatDate, formatTime } from '../utils/format';
 import { Card, Badge } from '../components/ui';
 import { statusColor, statusLabel } from '../components/debtStatus';
@@ -15,6 +16,25 @@ export function PersonDetail() {
   const settings = useSettings();
   const persons = usePersons(true);
   const loading = usePageLoading(['persons', 'debts', 'payments', 'settings']);
+  const me = settings.myPersonId;
+
+  // Semua useMemo harus berada SEBELUM early return (Rules of Hooks)
+  const nameById = useMemo(() => new Map(persons.map((p) => [p.id, p.name])), [persons]);
+
+  const balance = useMemo(
+    () => (me && person ? getPersonBalance(me, person.id, debts, payments) : null),
+    [me, person, debts, payments]
+  );
+
+  const relatedDebts = useMemo(
+    () =>
+      person
+        ? debts.filter(
+            (d) => (d.debtorId === person.id || d.creditorId === person.id) && d.status !== 'CANCELLED'
+          )
+        : [],
+    [debts, person]
+  );
 
   if (loading) return <PersonDetailSkeleton />;
 
@@ -22,12 +42,12 @@ export function PersonDetail() {
     return <div className="p-6 text-slate-500 text-sm">Orang tidak ditemukan.</div>;
   }
 
-  const personName = (pid: string) => persons.find((p) => p.id === pid)?.name ?? '—';
-  const balance = settings.myPersonId ? getPersonBalance(settings.myPersonId, person.id, debts, payments) : null;
-  const net = settings.myPersonId ? getNetBalance(settings.myPersonId, person.id, debts, payments) : null;
-  const relatedDebts = debts.filter(
-    (d) => (d.debtorId === person.id || d.creditorId === person.id) && d.status !== 'CANCELLED'
-  );
+  const personName = (pid: string) => nameById.get(pid) ?? '—';
+
+  // Net diturunkan dari balance yang sama (tanpa menghitung ulang seluruh data)
+  const diff = balance ? balance.iOwe - balance.owedToMe : 0;
+  const netDirection: 'I_OWE' | 'OWED_TO_ME' | 'SETTLED' = diff === 0 ? 'SETTLED' : diff > 0 ? 'I_OWE' : 'OWED_TO_ME';
+  const netAmount = Math.abs(diff);
 
   return (
     <div className="p-4 sm:p-6 space-y-4">
@@ -38,7 +58,7 @@ export function PersonDetail() {
         )}
       </div>
 
-      {balance && net && !person.isMe && (
+      {balance && !person.isMe && (
         <Card className="p-4 space-y-2">
           <div className="flex justify-between text-sm">
             <span className="text-slate-500">Saya berhutang kepada {person.name}</span>
@@ -51,10 +71,18 @@ export function PersonDetail() {
           {balance.iOwe > 0 && balance.owedToMe > 0 && (
             <div className="flex justify-between text-sm pt-2 border-t border-slate-100">
               <span className="text-slate-700 font-medium">
-                Net {net.direction === 'I_OWE' ? `(saya → ${person.name})` : `(${person.name} → saya)`}
+                Net {netDirection === 'I_OWE' ? `(saya → ${person.name})` : `(${person.name} → saya)`}
               </span>
-              <span className={`font-bold ${net.direction === 'I_OWE' ? 'text-red-600' : net.direction === 'SETTLED' ? 'text-slate-500' : 'text-emerald-600'}`}>
-                {net.direction === 'SETTLED' ? 'Lunas (saling menutup)' : formatCurrency(net.amount)}
+              <span
+                className={`font-bold ${
+                  netDirection === 'I_OWE'
+                    ? 'text-red-600'
+                    : netDirection === 'SETTLED'
+                      ? 'text-slate-500'
+                      : 'text-emerald-600'
+                }`}
+              >
+                {netDirection === 'SETTLED' ? 'Lunas (saling menutup)' : formatCurrency(netAmount)}
               </span>
             </div>
           )}
