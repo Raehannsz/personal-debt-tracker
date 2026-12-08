@@ -6,14 +6,14 @@ const ALL_KEYS: DataKey[] = ['persons', 'debts', 'payments', 'settings'];
 /**
  * Mengembalikan true selama skeleton harus tampil.
  *
- * Skeleton tampil di SETIAP kunjungan halaman, dan baru hilang kalau:
- *  1) data yang dibutuhkan sudah termuat dari Supabase, DAN
- *  2) durasi minimum `minMs` sudah lewat (supaya efeknya terlihat & tidak berkedip).
+ * Skeleton hanya tampil selama data belum termuat dari Supabase.
+ * Data yang sudah ada di cache langsung ditampilkan tanpa jeda.
  *
- * Kalau data lambat, skeleton menunggu sampai data benar-benar masuk.
- * Ubah `minMs` untuk memperpanjang/memperpendek efek (0 = tanpa jeda minimum).
+ * `minMs` = jeda minimum buatan supaya skeleton tidak berkedip.
+ * Default 0 (tanpa jeda) karena jeda ini menambah waktu tunggu di SETIAP pindah halaman.
+ * Kalau mau efek skeleton terlihat, isi mis. 150–200.
  */
-export function usePageLoading(keys: DataKey[] = ALL_KEYS, minMs = 400): boolean {
+export function usePageLoading(keys: DataKey[] = ALL_KEYS, minMs = 0): boolean {
   const ready = useDataReady(keys);
   const [minPassed, setMinPassed] = useState(minMs <= 0);
 
