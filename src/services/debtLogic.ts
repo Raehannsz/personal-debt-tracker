@@ -88,6 +88,45 @@ export function getNetBalance(
   return diff > 0 ? { amount: diff, direction: 'I_OWE' } : { amount: -diff, direction: 'OWED_TO_ME' };
 }
 
+/**
+ * Net balance `personId` terhadap SEMUA orang lain sekaligus (satu putaran di atas data).
+ * Dipakai daftar Orang; menggantikan getNetBalance() yang dipanggil per orang (orang × hutang).
+ * Orang yang tidak punya hutang dengan `personId` tidak ada di Map (anggap SETTLED).
+ */
+export function getNetBalanceMap(
+  personId: string,
+  debts: Debt[],
+  payments: Payment[]
+): Map<string, { amount: number; direction: 'I_OWE' | 'OWED_TO_ME' | 'SETTLED' }> {
+  const raw = new Map<string, { iOwe: number; owedToMe: number }>();
+  const slot = (id: string) => {
+    let s = raw.get(id);
+    if (!s) {
+      s = { iOwe: 0, owedToMe: 0 };
+      raw.set(id, s);
+    }
+    return s;
+  };
+
+  for (const d of debts) {
+    if (d.status === 'CANCELLED') continue;
+    if (d.debtorId === personId && d.creditorId !== personId) {
+      slot(d.creditorId).iOwe += getRemainingDebt(d, payments);
+    } else if (d.creditorId === personId && d.debtorId !== personId) {
+      slot(d.debtorId).owedToMe += getRemainingDebt(d, payments);
+    }
+  }
+
+  const result = new Map<string, { amount: number; direction: 'I_OWE' | 'OWED_TO_ME' | 'SETTLED' }>();
+  for (const [id, { iOwe, owedToMe }] of raw) {
+    const diff = iOwe - owedToMe;
+    if (diff === 0) result.set(id, { amount: 0, direction: 'SETTLED' });
+    else if (diff > 0) result.set(id, { amount: diff, direction: 'I_OWE' });
+    else result.set(id, { amount: -diff, direction: 'OWED_TO_ME' });
+  }
+  return result;
+}
+
 // Agregasi per pasangan orang (urutan id dinormalisasi supaya A|B dan B|A jadi satu)
 function buildPairMap(debts: Debt[], payments: Payment[]) {
   const map = new Map<string, { a: string; b: string; aToB: number; bToA: number }>();
