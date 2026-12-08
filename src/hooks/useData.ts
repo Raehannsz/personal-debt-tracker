@@ -1,9 +1,6 @@
-import { useEffect, useState, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { supabase } from '../lib/supabase';
 import type { Person, Debt, Payment, Settings } from '../types';
-
-// Cache global untuk mencegah "layar kosong" saat navigasi
-const globalCache = new Map<string, any[]>();
 
 // ─── Status "data sudah termuat" (dipakai untuk skeleton loading) ───
 export type DataKey = 'persons' | 'debts' | 'payments' | 'settings';
@@ -30,98 +27,155 @@ function subscribeLoaded(listener: () => void) {
  * jadi pindah halaman tidak memunculkan skeleton lagi.
  */
 export function useDataReady(keys: DataKey[]): boolean {
-  return useSyncExternalStore(
-    subscribeLoaded,
-    () => keys.every((k) => loadedKeys.has(k))
+  return useSyncExternalStore(subscribeLoaded, () =>
+    keys.every((k) => loadedKeys.has(k))
   );
 }
 
-function useCollectionData<T>(
-  table: 'persons' | 'debts' | 'payments'
-): T[] {
-  const [data, setData] = useState<T[]>(
-    () => globalCache.get(table) || []
-  );
+// ─── Store bersama per tabel ───
+// Satu fetch + satu channel realtime per tabel untuk SELURUH aplikasi.
+// Event realtime langsung diterapkan ke cache (tanpa fetch ulang seluruh tabel).
 
-  useEffect(() => {
-    let active = true;
+type Table = 'persons' | 'debts' | 'payments';
+type Row = { id: string };
 
-    const load = async () => {
-      const { data: rows, error } = await supabase
-        .from(table)
-        .select('*');
+const EMPTY: Row[] = [];
+const tableState = new Map<Table, Row[]>();
+const tableListeners = new Map<Table, Set<() => void>>();
+const tableStarted = new Set<Table>();
 
-      if (error) {
-        console.error(`Gagal memuat ${table}:`, error);
-        markLoaded(table);
-        return;
-      }
+function emitTable(table: Table) {
+  tableListeners.get(table)?.forEach((l) => l());
+}
 
-      if (!active) return;
+async function fetchTable(table: Table) {
+  const { data, error } = await supabase.from(table).select('*');
 
-      const newData = (rows ?? []) as T[];
+  if (error) {
+    console.error(`Gagal memuat ${table}:`, error);
+    markLoaded(table); // jangan biarkan skeleton menggantung selamanya
+    return;
+  }
 
-      globalCache.set(table, newData);
-      setData(newData);
-      markLoaded(table);
-    };
+  tableState.set(table, (data ?? []) as Row[]);
+  markLoaded(table);
+  emitTable(table);
+}
 
-    void load();
+function applyChange(
+  table: Table,
+  payload: { eventType: string; new: unknown; old: unknown }
+) {
+  const rows = tableState.get(table) ?? EMPTY;
 
-    // Nama channel dibuat unik untuk instance effect ini
-    const channel = supabase
-      .channel(`realtime-${table}-${crypto.randomUUID()}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table,
-        },
-        () => {
-          if (active) {
-            void load();
-          }
-        }
-      );
+  if (payload.eventType === 'DELETE') {
+    const id = (payload.old as { id?: string } | null)?.id;
+    if (!id) {
+      void fetchTable(table);
+      return;
+    }
+    tableState.set(
+      table,
+      rows.filter((r) => r.id !== id)
+    );
+  } else {
+    const row = payload.new as Row | null;
+    if (!row?.id) {
+      void fetchTable(table);
+      return;
+    }
+    const next = rows.slice();
+    const index = next.findIndex((r) => r.id === row.id);
+    if (index >= 0) next[index] = row;
+    else next.push(row);
+    tableState.set(table, next);
+  }
 
-    // PENTING:
-    // .on() sudah selesai SEBELUM .subscribe()
-    channel.subscribe((status, error) => {
-      if (error) {
-        console.error(
-          `Realtime subscription error: ${table}`,
-          error
-        );
-      }
+  emitTable(table);
+}
 
+function ensureTableSync(table: Table) {
+  if (tableStarted.has(table)) return;
+  tableStarted.add(table);
+
+  void fetchTable(table);
+
+  let subscribedOnce = false;
+
+  // PENTING: .on() SEBELUM .subscribe()
+  supabase
+    .channel(`realtime-${table}-shared`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table },
+      (payload) => applyChange(table, payload)
+    )
+    .subscribe((status, error) => {
       if (status === 'SUBSCRIBED') {
-        console.log(`✓ Realtime subscribed: ${table}`);
+        // Setelah tersambung ulang, ambil ulang data supaya tidak ada event yang terlewat
+        if (subscribedOnce) void fetchTable(table);
+        subscribedOnce = true;
+      }
+      if (error || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        console.error(`Realtime subscription error: ${table}`, status, error);
       }
     });
 
-    return () => {
-      active = false;
+  // Cadangan: koneksi realtime sering putus saat tab/HP tidur.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void fetchTable(table);
+  });
+}
 
-      // Tidak perlu await.
-      // Supabase akan menghentikan channel ini.
-      void supabase.removeChannel(channel);
-    };
+function useCollectionData<T>(table: Table): T[] {
+  useEffect(() => {
+    ensureTableSync(table);
   }, [table]);
 
-  return data;
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      let set = tableListeners.get(table);
+      if (!set) {
+        set = new Set();
+        tableListeners.set(table, set);
+      }
+      set.add(listener);
+      return () => {
+        set!.delete(listener);
+      };
+    },
+    [table]
+  );
+
+  const getSnapshot = useCallback(
+    () => (tableState.get(table) ?? EMPTY) as unknown as T[],
+    [table]
+  );
+
+  return useSyncExternalStore(subscribe, getSnapshot);
 }
+
+// ─── Hook publik (hasil filter/sort di-memoize agar referensinya stabil) ───
 
 export function usePersons(includeDeleted = false): Person[] {
   const persons = useCollectionData<Person>('persons');
-  const filtered = includeDeleted ? persons : persons.filter((p) => !p.deletedAt);
-  return [...filtered].sort((a, b) => a.name.localeCompare(b.name));
+  return useMemo(() => {
+    const filtered = includeDeleted ? persons : persons.filter((p) => !p.deletedAt);
+    return filtered.slice().sort((a, b) => a.name.localeCompare(b.name));
+  }, [persons, includeDeleted]);
 }
 
 export function useDebts(): Debt[] {
   const debts = useCollectionData<Debt>('debts');
-  return [...debts].sort(
-    (a, b) => new Date(b.transactionDate).getTime() - new Date(a.transactionDate).getTime()
+  return useMemo(
+    () =>
+      debts
+        .slice()
+        .sort(
+          (a, b) =>
+            new Date(b.transactionDate).getTime() - new Date(a.transactionDate).getTime()
+        ),
+    [debts]
   );
 }
 
@@ -129,11 +183,35 @@ export function usePayments(): Payment[] {
   return useCollectionData<Payment>('payments');
 }
 
+export function usePerson(id: string | undefined): Person | undefined {
+  const persons = useCollectionData<Person>('persons');
+  return useMemo(
+    () => (id ? persons.find((person) => person.id === id) : undefined),
+    [persons, id]
+  );
+}
+
+export function useDebt(id: string | undefined): Debt | undefined {
+  const debts = useCollectionData<Debt>('debts');
+  return useMemo(
+    () => (id ? debts.find((debt) => debt.id === id) : undefined),
+    [debts, id]
+  );
+}
+
+export function usePaymentsForDebt(debtId: string | undefined): Payment[] {
+  const allPayments = usePayments();
+  return useMemo(() => {
+    if (!debtId) return [];
+    return allPayments
+      .filter((p) => p.debtId === debtId)
+      .sort(
+        (a, b) => new Date(b.paymentDate).getTime() - new Date(a.paymentDate).getTime()
+      );
+  }, [allPayments, debtId]);
+}
+
 // ─── Settings: SATU store bersama untuk seluruh aplikasi ───
-// Sebelumnya setiap komponen yang memanggil useSettings() membuat state + channel
-// realtime sendiri dengan nama channel yang sama, sehingga perubahan dari perangkat
-// lain bisa tidak sampai ke komponen yang menerapkan tema. Sekarang hanya ada
-// satu state, satu fetch, dan satu channel.
 
 function readInitialSettings(): Settings {
   let cachedTheme: Settings['theme'] = 'light';
@@ -201,7 +279,7 @@ async function loadSettings(fromRemoteEvent = false) {
 
   const next = data as Settings;
   setSettingsState(next);
-  applyTheme(next.theme); // tema ikut berubah walau perubahan datang dari perangkat lain
+  applyTheme(next.theme);
 }
 
 function ensureSettingsSync() {
@@ -211,7 +289,7 @@ function ensureSettingsSync() {
   void loadSettings();
 
   // PENTING: .on() SEBELUM .subscribe()
-  const channel = supabase
+  supabase
     .channel('realtime-app_settings-shared')
     .on(
       'postgres_changes',
@@ -219,19 +297,13 @@ function ensureSettingsSync() {
       () => {
         void loadSettings(true);
       }
-    );
+    )
+    .subscribe((status, error) => {
+      if (error || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        console.error('Settings subscription error:', status, error);
+      }
+    });
 
-  channel.subscribe((status, error) => {
-    if (status === 'SUBSCRIBED') {
-      console.log('✓ Settings realtime subscribed');
-    }
-    if (error || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-      console.error('✗ Settings subscription error:', status, error);
-    }
-  });
-
-  // Cadangan: koneksi realtime sering putus saat tab/HP tidur.
-  // Saat tab aktif kembali, ambil ulang supaya tema & profil langsung sinkron.
   const refetchWhenVisible = () => {
     if (document.visibilityState === 'visible') void loadSettings(true);
   };
@@ -255,22 +327,4 @@ export function useSettings() {
     () => ({ ...settings, updateSettingsLocal }),
     [settings]
   ) as Settings & { updateSettingsLocal: (s: Partial<Settings>) => void };
-}
-
-export function usePerson(id: string | undefined): Person | undefined {
-  const persons = useCollectionData<Person>('persons');
-  return id ? persons.find((person) => person.id === id) : undefined;
-}
-
-export function useDebt(id: string | undefined): Debt | undefined {
-  const debts = useCollectionData<Debt>('debts');
-  return id ? debts.find((debt) => debt.id === id) : undefined;
-}
-
-export function usePaymentsForDebt(debtId: string | undefined): Payment[] {
-  const allPayments = usePayments();
-  const payments = debtId ? allPayments.filter((p) => p.debtId === debtId) : [];
-  return [...payments].sort(
-    (a, b) => new Date(b.paymentDate).getTime() - new Date(a.paymentDate).getTime()
-  );
 }
